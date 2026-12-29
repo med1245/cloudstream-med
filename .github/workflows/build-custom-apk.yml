@@ -1,0 +1,150 @@
+name: Build custom APK (4.9.1 + 4.6.0 TV player layout)
+
+on:
+  push:
+    branches: [ tv-layout-460 ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 17
+
+    - name: Put the 4.6.0 TV player layout into 4.9.1
+      run: |
+        curl -fsSL "https://raw.githubusercontent.com/recloudstream/cloudstream/v4.6.0/app/src/main/res/layout/player_custom_layout_tv.xml" -o new_layout.xml
+        python3 - <<'PYEOF'
+        s = open('new_layout.xml', encoding='utf-8').read()
+        assert s.count('<HorizontalScrollView') == 1, 'unexpected layout'
+        s = s.replace('<HorizontalScrollView\n', '<HorizontalScrollView\n                    android:id="@+id/player_controls_scroll"\n', 1)
+        stubs = '''
+            <!-- Hidden stubs: keep 4.9.1 player code working with the 4.6.0 TV layout -->
+            <FrameLayout
+                android:id="@+id/player_stub_container"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone">
+
+                <FrameLayout
+                    android:id="@+id/player_metadata_scrim"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp">
+
+                    <LinearLayout
+                        android:id="@+id/player_metadata_overlay"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp"
+                        android:orientation="vertical">
+
+                        <ImageView
+                            android:id="@+id/player_movie_logo"
+                            android:layout_width="0dp"
+                            android:layout_height="0dp" />
+
+                        <TextView
+                            android:id="@+id/player_movie_title"
+                            android:layout_width="0dp"
+                            android:layout_height="0dp" />
+
+                        <TextView
+                            android:id="@+id/player_movie_meta"
+                            android:layout_width="0dp"
+                            android:layout_height="0dp" />
+
+                        <TextView
+                            android:id="@+id/player_movie_overview"
+                            android:layout_width="0dp"
+                            android:layout_height="0dp" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:id="@+id/video_outline"
+                        android:layout_width="0dp"
+                        android:layout_height="0dp" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:id="@+id/player_video_title_holder"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <TextView
+                    android:id="@+id/player_video_info"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <ImageView
+                    android:id="@+id/offline_pin"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <android.widget.TextClock
+                    android:id="@+id/player_video_clock"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <TextView
+                    android:id="@+id/time_live"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <ProgressBar
+                    android:id="@+id/player_progressbar_right_level1"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <ProgressBar
+                    android:id="@+id/player_progressbar_right_level2"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/player_compressor_btt"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+            </FrameLayout>
+        '''
+        s = s.rstrip()
+        assert s.endswith('</FrameLayout>')
+        i = s.rfind('</FrameLayout>')
+        s = s[:i] + stubs + '\n</FrameLayout>\n'
+        import xml.dom.minidom
+        xml.dom.minidom.parseString(s)
+        open('app/src/main/res/layout/player_custom_layout_tv.xml', 'w', encoding='utf-8').write(s)
+        print('Layout patched')
+        PYEOF
+        rm new_layout.xml
+        git diff --stat
+
+    - name: Create signing key
+      run: |
+        mkdir -p "$HOME/work/_temp/keystore"
+        keytool -genkeypair -v -keystore "$HOME/work/_temp/keystore/custom.jks" \
+          -alias key0 -keyalg RSA -keysize 2048 -validity 10000 \
+          -storepass cloudstream123 -keypass cloudstream123 \
+          -dname "CN=Custom CloudStream, O=Custom, C=US"
+        echo "SIGNING_KEY_ALIAS=key0" >> "$GITHUB_ENV"
+        echo "SIGNING_STORE_PASSWORD=cloudstream123" >> "$GITHUB_ENV"
+        echo "SIGNING_KEY_PASSWORD=cloudstream123" >> "$GITHUB_ENV"
+
+    - name: Build APK
+      run: |
+        chmod +x gradlew
+        ./gradlew assemblePrereleaseRelease --stacktrace
+
+    - name: Upload APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: cloudstream-4.9.1-tv-layout-4.6.0
+        path: app/build/outputs/apk/prerelease/release/*.apk
+        if-no-files-found: error
