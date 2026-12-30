@@ -126,25 +126,30 @@ jobs:
         rm new_layout.xml
         git diff --stat
 
-    - name: Create signing key
+    - name: Build stable APK
       run: |
-        mkdir -p "$HOME/work/_temp/keystore"
-        keytool -genkeypair -v -keystore "$HOME/work/_temp/keystore/custom.jks" \
+        chmod +x gradlew
+        ./gradlew assembleStableRelease --stacktrace
+
+    - name: Sign APK
+      run: |
+        APK=$(ls app/build/outputs/apk/stable/release/*.apk | head -1)
+        echo "Unsigned APK: $APK"
+        BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+        echo "Build tools: $BT"
+        keytool -genkeypair -v -keystore custom.jks \
           -alias key0 -keyalg RSA -keysize 2048 -validity 10000 \
           -storepass cloudstream123 -keypass cloudstream123 \
           -dname "CN=Custom CloudStream, O=Custom, C=US"
-        echo "SIGNING_KEY_ALIAS=key0" >> "$GITHUB_ENV"
-        echo "SIGNING_STORE_PASSWORD=cloudstream123" >> "$GITHUB_ENV"
-        echo "SIGNING_KEY_PASSWORD=cloudstream123" >> "$GITHUB_ENV"
-
-    - name: Build APK
-      run: |
-        chmod +x gradlew
-        ./gradlew assemblePrereleaseRelease --stacktrace
+        "$BT/zipalign" -f -p 4 "$APK" aligned.apk
+        "$BT/apksigner" sign --ks custom.jks --ks-key-alias key0 \
+          --ks-pass pass:cloudstream123 --key-pass pass:cloudstream123 \
+          --out cloudstream-4.9.1-tv-layout-4.6.0-stable.apk aligned.apk
+        "$BT/apksigner" verify --verbose --print-certs cloudstream-4.9.1-tv-layout-4.6.0-stable.apk
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
       with:
-        name: cloudstream-4.9.1-tv-layout-4.6.0
-        path: app/build/outputs/apk/prerelease/release/*.apk
+        name: cloudstream-4.9.1-tv-layout-4.6.0-stable
+        path: cloudstream-4.9.1-tv-layout-4.6.0-stable.apk
         if-no-files-found: error
