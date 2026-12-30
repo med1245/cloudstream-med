@@ -25,6 +25,8 @@ jobs:
         curl -fsSL "https://raw.githubusercontent.com/recloudstream/cloudstream/v4.6.0/app/src/main/res/layout/player_custom_layout_tv.xml" -o new_layout.xml
         python3 - <<'PYEOF'
         s = open('new_layout.xml', encoding='utf-8').read()
+        assert s.count('<com.github.rubensousa.previewseekbar.media3.PreviewTimeBar') == 1
+        s = s.replace('<com.github.rubensousa.previewseekbar.media3.PreviewTimeBar', '<com.lagradost.cloudstream3.ui.player.live.LivePreviewTimeBar', 1)
         assert s.count('<HorizontalScrollView') == 1, 'unexpected layout'
         s = s.replace('<HorizontalScrollView\n', '<HorizontalScrollView\n                    android:id="@+id/player_controls_scroll"\n', 1)
         stubs = '''
