@@ -128,6 +128,29 @@ jobs:
         rm new_layout.xml
         git diff --stat
 
+    - name: Restore 4.6.0 TV remote menu button behavior
+      run: |
+        python3 - <<'PYEOF'
+        p = 'app/src/main/java/com/lagradost/cloudstream3/ui/player/FullScreenPlayer.kt'
+        lines = open(p, encoding='utf-8').read().split('\n')
+        i = next(i for i, l in enumerate(lines) if 'KeyEvent.KEYCODE_MENU,' in l)
+        assert 'KeyEvent.KEYCODE_SETTINGS' in lines[i + 1]
+        assert 'if (isLocked || !isThereEpisodes())' in lines[i + 2]
+        assert lines[i + 3].strip() == 'return null'
+        assert 'toggleEpisodesOverlay(true)' in lines[i + 5]
+        assert lines[i + 6].strip() == '}'
+        lines[i:i + 7] = [
+            lines[i],
+            lines[i + 1],
+            '                // 4.6.0 behavior: the TV remote menu button shows/hides the controls',
+            '                onClickChange()',
+            lines[i + 6],
+        ]
+        open(p, 'w', encoding='utf-8').write('\n'.join(lines))
+        print('Menu key handler patched')
+        PYEOF
+        git diff --stat
+
     - name: Build stable APK
       run: |
         chmod +x gradlew
@@ -148,6 +171,7 @@ jobs:
           --ks-pass pass:cloudstream123 --key-pass pass:cloudstream123 \
           --out cloudstream-4.9.1-tv-layout-4.6.0-stable.apk aligned.apk
         "$BT/apksigner" verify --verbose --print-certs cloudstream-4.9.1-tv-layout-4.6.0-stable.apk
+        "$ANDROID_HOME/cmdline-tools/latest/bin/aapt2" dump badging cloudstream-4.9.1-tv-layout-4.6.0-stable.apk | head -5 || true
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
